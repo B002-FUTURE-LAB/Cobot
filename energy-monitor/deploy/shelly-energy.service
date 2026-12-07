@@ -1,0 +1,19 @@
+# systemd unit template. deploy/install.sh fills in __USER__ and __DIR__
+# and installs it as /etc/systemd/system/shelly-energy.service
+[Unit]
+Description=Shelly Plug PM Gen3 energy logger and dashboard
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=/usr/bin/env python3 __DIR__/shelly_dashboard.py
+Restart=always
+RestartSec=10
+# give SQLite time to finish a write when stopping
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

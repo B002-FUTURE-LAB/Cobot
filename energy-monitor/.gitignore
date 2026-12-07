@@ -1,0 +1,20 @@
+# local settings and secrets (each device has its own)
+shelly.env
+
+# measured data stays on the device, it is not source code
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.xlsx
+*.csv
+
+# Python / editors / OS
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
