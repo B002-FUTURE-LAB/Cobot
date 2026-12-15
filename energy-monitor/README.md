@@ -43,6 +43,7 @@ and stored under the same timestamp.
 | `deploy/install.sh` | install as a systemd service on Linux |
 | `deploy/update.sh` | `git pull` + restart the service |
 | `deploy/uninstall.sh` | remove the service (keeps data) |
+| `deploy/install_shortcuts.sh` | creates the `shelly_dashboard` command, app icon, Downloads starter and Desktop icon (run by install.sh) |
 | `deploy/show_on_monitor.sh` | open the dashboard full screen on the PC's monitor, optional autostart |
 | `docs/Setup_Guide.docx` | complete step-by-step setup guide |
 | `data/` | database files. Not in Git |
@@ -136,6 +137,16 @@ bash deploy/show_on_monitor.sh                          # combined dashboard now
 bash deploy/show_on_monitor.sh --autostart "/?rotate=30"  # after every login, cycling all dashboards
 ```
 
+Open it any time without blocking a terminal (created by `install.sh`, or
+`bash deploy/install_shortcuts.sh` on its own):
+
+- type `shelly_dashboard` in a terminal (or Alt+F2), optionally with a page: `shelly_dashboard /plug/p1`
+- app menu: press Super, type `shelly_dashboard`, right-click > Pin to Dash
+- `~/Downloads/shelly_dashboard.sh`: right-click > Run as a Program
+- Desktop icon `shelly_dashboard` (first time: right-click > Allow Launching)
+
+`bash deploy/install_shortcuts.sh --remove` removes them again.
+
 Any dashboard URL accepts `?rotate=30` to cycle Combined → plug 1 → plug 2
 every 30 s. Leave full screen with Alt+F4. `--remove-autostart` undoes autostart.
 
@@ -167,6 +178,15 @@ Only one machine should poll the plugs at a time (the Linux PC), otherwise
 you get two separate histories.
 
 ## Dashboard contents
+
+- Power meter (gauge) with base-load and today's-average markers, scaled to the
+  typical maximum of the last 7 days, plus a load level (standby / active / high)
+- Small meters for voltage (allowed range 207–253 V) and power factor
+- Today vs. usual: energy so far today against the average day (last 7 full days) and yesterday
+- Where today's energy went: standby (base load) vs. active use, with projections per day, month and year
+- Heatmap: energy per hour for the last 14 days, to see working hours, weekends and night load
+- Power distribution: hours spent at each power level in the last 24 h
+- Voltage quality: 5-minute average, min and max over the last 24 h
 
 - Live: power, apparent power, voltage, current, power factor, frequency
   (combined: total power and current, average voltage, overall power factor)

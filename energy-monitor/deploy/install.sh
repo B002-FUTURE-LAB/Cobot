@@ -68,9 +68,17 @@ if command -v ufw >/dev/null && sudo ufw status | grep -q "Status: active"; then
   echo "Firewall:   opened port $PORT for the local network"
 fi
 
+# 6. shortcuts: command, app icon, Downloads starter (only on a desktop session)
+if [ -n "${SUDO_USER:-}" ]; then
+  echo "Shortcuts:  skipped (run without sudo, then: bash deploy/install_shortcuts.sh)"
+else
+  bash "$DIR/deploy/install_shortcuts.sh" | sed 's/^/            /' || true
+fi
+
 HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "Done. Combined dashboard: http://localhost:$PORT  (other devices: http://${HOST_IP:-<this-pc-ip>}:$PORT)"
 echo "      Single plugs:       http://localhost:$PORT/plug/p1, /plug/p2, ..."
+echo "Open:   shelly_dashboard   (or the shelly_dashboard app / icon)"
 echo "Logs:   journalctl -u $SERVICE -f"
 echo "Update: bash deploy/update.sh"

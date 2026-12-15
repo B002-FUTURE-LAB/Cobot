@@ -19,6 +19,7 @@ import argparse
 import csv
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -730,6 +731,7 @@ def make_handler(poller, store, cfg, plugs):
                 route = {
                     "/api/config": self.config, "/api/live": self.live, "/api/power": self.power,
                     "/api/energy": self.energy, "/api/summary": self.summary, "/api/range": self.data_range,
+                    "/api/insights": self.insights,
                     "/api/export.csv": self.export_csv, "/api/export.xlsx": self.export_xlsx,
                 }.get(u.path)
                 if route:
@@ -741,6 +743,7 @@ def make_handler(poller, store, cfg, plugs):
 
         def config(self, q, scope):
             self.send({"plugs": [{"id": p.id, "name": p.name} for p in plugs], "price": cfg.price,
+                       "gauge_max": cfg.gauge_max,
                        "co2": cfg.co2, "interval": cfg.interval, "demo": cfg.demo})
 
         def live(self, q, scope):
@@ -812,6 +815,90 @@ def make_handler(poller, store, cfg, plugs):
                 out["today_by_plug"] = {r["plug"]: r["wh"] or 0 for r in store.query(
                     "SELECT plug, SUM(delta_wh) wh FROM readings WHERE ts>=? GROUP BY plug", (m,))}
             self.send(out)
+
+        def insights(self, q, scope):
+            """Everything the extra visuals need, in one request (refreshed about once a minute)."""
+            now, m = time.time(), local_midnight()
+            day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))
+            today, yday = day(now), day(m - 3600)
+
+            # 1. energy per 15-minute slot for today and the 7 days before -> daily profiles
+            src, a = store.src(scope, m - 7 * 86400)
+            slots, cover = {}, {}
+            for r in store.iterate(
+                    f"SELECT strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') d, "
+                    f"CAST(strftime('%H', ts, 'unixepoch', 'localtime') AS INT) * 4 + "
+                    f"CAST(strftime('%M', ts, 'unixepoch', 'localtime') AS INT) / 15 s, "
+                    f"SUM(delta_wh) wh FROM {src} GROUP BY d, s", a):
+                slots.setdefault(r["d"], [0.0] * 96)[r["s"]] = r["wh"] or 0
+                cover[r["d"]] = cover.get(r["d"], 0) + 1
+            cum = lambda v: [round(x / 1000, 5) for x in itertools.accumulate(v)]
+            full = [d for d in slots if d != today and cover[d] >= 88]          # days with >= 22 h of data
+            usual = None
+            if full:
+                usual = cum([sum(slots[d][i] for d in full) / len(full) for i in range(96)])
+            now_slot = int((now - m) // 900)
+            profile = {"today": cum(slots.get(today, [0.0] * 96))[:now_slot + 1],
+                       "yesterday": cum(slots[yday]) if yday in slots and cover[yday] >= 88 else None,
+                       "usual": usual, "usual_days": len(full), "now_slot": now_slot,
+                       "now_frac": ((now - m) % 900) / 900}
+            daily_kwh = [sum(slots[d]) / 1000 for d in full]
+
+            # 2. heatmap: Wh per hour for the last 14 days (None = no data in that hour)
+            hsrc, ha = store.src(scope, m - 13 * 86400)
+            heat = {}
+            for r in store.iterate(
+                    f"SELECT strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') d, "
+                    f"CAST(strftime('%H', ts, 'unixepoch', 'localtime') AS INT) h, SUM(delta_wh) wh "
+                    f"FROM {hsrc} GROUP BY d, h", ha):
+                heat.setdefault(r["d"], [None] * 24)[r["h"]] = round(r["wh"] or 0, 2)
+            days14 = [day(m - i * 86400 + 43200) for i in range(13, -1, -1)]
+
+            # 3. power distribution over the last 24 h (share of time per power band)
+            dsrc, da = store.src(scope, now - 86400)
+            vals = sorted(r[0] for r in store.iterate(f"SELECT apower FROM {dsrc} WHERE apower IS NOT NULL", da))
+            dist, base = None, None
+            if vals:
+                base = vals[int(len(vals) * 0.05)]
+                top = vals[min(len(vals) - 1, int(len(vals) * 0.995))]
+                p = 10 ** math.floor(math.log10(max(top, 1)))
+                step = next(s * p for s in (0.05, 0.1, 0.2, 0.25, 0.5, 1, 2) if top / (s * p) <= 24)
+                n = int(math.ceil(max(top, step) / step))
+                counts = [0] * n
+                for v in vals:
+                    counts[min(n - 1, int(max(v, 0) // step))] += 1
+                rng = store.query(f"SELECT MIN(ts) a, MAX(ts) b FROM {dsrc}", da)[0]
+                span_h = min(24.0, ((rng["b"] or 0) - (rng["a"] or 0)) / 3600)
+                dist = {"step": step, "bins": [{"from": i * step, "share": c / len(vals),
+                                                "hours": c / len(vals) * span_h} for i, c in enumerate(counts)]}
+
+            # 4. voltage over the last 24 h, 5-minute buckets
+            volt = store.query(
+                f"SELECT CAST(ts/300 AS INT)*300 t, AVG(voltage) avg, MIN(voltage) min, MAX(voltage) max "
+                f"FROM {dsrc} WHERE voltage IS NOT NULL GROUP BY CAST(ts/300 AS INT) ORDER BY t", da)
+
+            # 5. gauge scale, today's split into standby and active, projections
+            psrc, pa = store.src(scope, m - 6 * 86400)
+            peak7 = store.query(f"SELECT MAX(apower) p FROM {psrc}", pa)[0]["p"]
+            n7 = store.query(f"SELECT COUNT(*) n FROM {psrc} WHERE apower IS NOT NULL", pa)[0]["n"]
+            p99 = store.query(f"SELECT apower FROM {psrc} WHERE apower IS NOT NULL ORDER BY apower LIMIT 1 OFFSET ?",
+                              pa + (int(n7 * 0.99),))[0]["apower"] if n7 else None
+            tsrc, ta = store.src(scope, m)
+            t = store.query(f"SELECT SUM(delta_wh) wh, MIN(ts) a, MAX(ts) b FROM {tsrc}", ta)[0]
+            today_wh = t["wh"] or 0
+            hours_today = ((t["b"] or m) - (t["a"] or m)) / 3600
+            standby_wh = min(today_wh, (base or 0) * hours_today)
+            avg_day = sum(daily_kwh) / len(daily_kwh) if daily_kwh else (
+                today_wh / 1000 / hours_today * 24 if hours_today > 1 else None)
+            self.send({
+                "profile": profile,
+                "heatmap": {"days": days14, "values": [heat.get(d, [None] * 24) for d in days14]},
+                "distribution": dist, "voltage": volt,
+                "gauge": {"peak7": peak7, "p99": p99, "base": base,
+                          "avg_today": today_wh / hours_today if hours_today > 0.05 else None},
+                "split": {"standby_wh": standby_wh, "active_wh": today_wh - standby_wh, "base_w": base},
+                "projection": {"kwh_per_day": avg_day, "days_used": len(daily_kwh)},
+            })
 
         def data_range(self, q, scope):
             if scope == "all":
@@ -933,6 +1020,24 @@ padding-top:12px;border-top:1px solid var(--grid)}.stats .sv{font-size:16px;font
 border:1px solid var(--line);border-radius:99px;padding:2px 10px;cursor:pointer}
 a.primary{display:block;text-align:center;background:var(--s1);color:#fff;border:none;padding:8px 10px;border-radius:6px;font-size:13px;font-weight:600;text-decoration:none}
 a.primary.busy{opacity:.6;pointer-events:none}
+.gauge{position:relative;width:100%;max-width:300px;margin:4px auto 0}#gkey i{width:3px;height:10px;border-radius:1px}.gauge svg{height:auto}
+.gval{position:absolute;left:0;right:0;bottom:6px;text-align:center}
+.gval .num{font-size:40px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.05}
+.gval .lvl{font-size:12px;color:var(--muted);margin-top:2px}
+.meter{margin-top:8px}.mtrack{position:relative;height:8px;border-radius:4px;background:var(--grid)}
+.mband{position:absolute;top:0;bottom:0;background:var(--line);border-radius:4px}
+.mfill{position:absolute;left:0;top:0;bottom:0;background:var(--s1);border-radius:4px}
+.mmark{position:absolute;top:-4px;width:3px;height:16px;margin-left:-1.5px;background:var(--text);border-radius:2px;border:1px solid var(--surface)}
+.mtick{position:absolute;top:-2px;width:1px;height:12px;background:var(--muted)}
+.mscale{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+.stack{display:flex;height:22px;border-radius:5px;overflow:hidden;gap:2px;margin:6px 0 8px;background:var(--surface)}
+.stack div{height:100%}.skey{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.skey div{display:flex;align-items:center;gap:8px}.skey b{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600}
+table.proj{margin-top:6px;font-size:13px}table.proj td,table.proj th{padding:6px}table.proj th{color:var(--muted);font-weight:500}
+.pillv{font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.heat{position:relative;height:300px}.hleg{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+.hleg i{display:inline-block;width:110px;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--s1soft),var(--s1))}
+.h2s{font-weight:400;color:var(--muted)}
 @media (max-width:980px){.tiles{grid-template-columns:repeat(3,1fr)}.hero{grid-column:1/-1;grid-row:auto}
 .life,.exp{grid-column:1/-1}.stats{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:760px){.charts{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,1fr)}}
@@ -947,11 +1052,16 @@ a.primary.busy{opacity:.6;pointer-events:none}
 <div class="err" id="err"></div>
 
 <section class="grid tiles">
-  <div class="card hero"><div class="l" id="plabel">Power now</div><div class="v" id="p">–<span class="u">W</span></div>
-    <div class="sub" id="psub">&nbsp;</div><div class="split" id="psplit"></div></div>
-  <div class="card"><div class="l" id="vlabel">Voltage</div><div class="v" id="vv">–<span class="u">V</span></div></div>
+  <div class="card hero"><div class="l" id="plabel">Power now</div>
+    <div class="gauge"><svg id="gsvg" viewBox="0 0 240 142"></svg>
+      <div class="gval"><div class="num" id="p">–</div><div class="lvl" id="plevel">&nbsp;</div></div></div>
+    <div class="legend" id="gkey" style="justify-content:center;margin:2px 0 4px"></div>
+    <div class="sub" id="psub" style="text-align:center">&nbsp;</div><div class="split" id="psplit"></div></div>
+  <div class="card"><div class="l" id="vlabel">Voltage</div><div class="v" id="vv">–<span class="u">V</span></div>
+    <div class="meter" id="vmeter"></div></div>
   <div class="card"><div class="l">Current</div><div class="v" id="ii">–<span class="u">A</span></div></div>
-  <div class="card"><div class="l">Power factor</div><div class="v" id="pf">–</div><div class="sub" id="freq">&nbsp;</div></div>
+  <div class="card"><div class="l">Power factor</div><div class="v" id="pf">–</div>
+    <div class="meter" id="pfmeter"></div><div class="sub" id="freq">&nbsp;</div></div>
   <div class="card"><div class="l">Energy today</div><div class="v" id="et">–<span class="u">kWh</span></div>
     <div class="sub" id="etsub">&nbsp;</div></div>
   <div class="card"><div class="l">Cost today</div><div class="v" id="ct">–<span class="u">€</span></div>
@@ -1000,6 +1110,20 @@ a.primary.busy{opacity:.6;pointer-events:none}
     <button data-m="360">6 h</button><button data-m="1440">24 h</button><button data-m="10080">7 d</button></div></div>
     <div class="legend" id="plegend"></div>
     <div class="chart" id="pc"><svg></svg><div class="tip"></div></div></div>
+  <div class="card"><div class="row"><h2>Today vs. usual <span class="h2s">(energy so far, kWh)</span></h2>
+    <span class="pillv" id="vsusual">…</span></div>
+    <div class="legend"><span><i style="background:var(--c1);height:3px"></i>Today</span>
+      <span><i style="background:var(--c2)"></i>Usual day <span class="muted" id="usualn"></span></span>
+      <span><i style="border-top:2px dashed var(--muted);height:0"></i>Yesterday</span></div>
+    <div class="chart" id="cc"><svg></svg><div class="tip"></div></div></div>
+  <div class="card"><h2>Where today’s energy went</h2>
+    <div class="stack" id="stack"></div><div class="skey" id="skey"></div>
+    <div class="sub" id="stacksub" style="margin-top:6px"></div>
+    <h2 style="margin-top:18px;margin-bottom:2px">At this rate <span class="h2s" id="projbasis"></span></h2>
+    <table class="proj"><tr><th></th><th>kWh</th><th>Cost</th><th>CO₂</th></tr>
+      <tr><td>Per day</td><td id="pjd1"></td><td id="pjd2"></td><td id="pjd3"></td></tr>
+      <tr><td>Per month</td><td id="pjm1"></td><td id="pjm2"></td><td id="pjm3"></td></tr>
+      <tr><td>Per year</td><td id="pjy1"></td><td id="pjy2"></td><td id="pjy3"></td></tr></table></div>
   <div class="card"><h2>Energy per hour, today <span class="muted" style="font-weight:400">(Wh)</span></h2>
     <div class="legend elegend"></div>
     <div class="chart" id="hc"><svg></svg><div class="tip"></div></div></div>
@@ -1008,6 +1132,16 @@ a.primary.busy{opacity:.6;pointer-events:none}
     <div class="legend elegend"></div>
     <div class="chart" id="dc"><svg></svg><div class="tip"></div></div>
     <div id="dt" style="display:none;max-height:240px;overflow:auto"></div></div>
+  <div class="card wide"><div class="row"><h2>When energy is used <span class="h2s">(Wh per hour, last 14 days)</span></h2>
+    <div class="hleg"><span>less</span><i></i><span>more</span><span class="hleg-empty"
+      style="margin-left:10px;display:inline-flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border:1px solid var(--line);border-radius:2px;display:inline-block"></span>no data</span></div></div>
+    <div class="heat" id="hm"><svg></svg><div class="tip"></div></div></div>
+  <div class="card"><h2>How the power is spread <span class="h2s">(hours per power level, last 24 h)</span></h2>
+    <div class="chart" id="dh"><svg></svg><div class="tip"></div></div>
+    <div class="sub" id="dhsub"></div></div>
+  <div class="card"><h2>Voltage <span class="h2s">(last 24 h · dashed line = 230 V nominal)</span></h2>
+    <div class="chart" id="vc"><svg></svg><div class="tip"></div></div>
+    <div class="sub" id="vcsub"></div></div>
 </section>
 <p class="muted" style="font-size:12px;margin-top:16px" id="foot"></p>
 </main>
@@ -1091,6 +1225,132 @@ function barChart(box,items,yfmt,tipfmt,labelEvery,fromRight){
 }
 const partsTip=(it,unit,d,conv=1)=>it.parts?it.parts.map(p=>`<br>${sw(p.id)}${esc(NAME[p.id])} ${fmt(p.v,d)} ${unit}`).join(''):'';
 
+/* ---------- extra visuals ---------- */
+let INS=null,LASTP=null;
+const hm=t=>{const d=new Date(t*1000);return d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})};
+const slotTime=x=>{const m=Math.round(x*15);return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+
+/* power gauge: 0..scale on a half circle, markers for base load and today's average */
+function drawGauge(p){
+  const svg=$('gsvg');if(!svg)return;svg.innerHTML='';
+  const g=(INS&&INS.gauge)||{},cx=120,cy=124,r=96,w=16;
+  const fixed=CFG.gauge_max>0,top=fixed?CFG.gauge_max:niceMax(Math.max(10,(g.p99||g.peak7||0)*1.15,(p||0)*1.05));
+  const pt=(f,rr)=>[cx-rr*Math.cos(Math.PI*f),cy-rr*Math.sin(Math.PI*f)];
+  const arc=(f0,f1,rr)=>{const a=pt(f0,rr),b=pt(f1,rr);return `M${a[0]},${a[1]} A${rr},${rr} 0 0 1 ${b[0]},${b[1]}`};
+  el('path',{d:arc(0,1,r),fill:'none',stroke:'var(--grid)','stroke-width':w,'stroke-linecap':'round'},svg);
+  const f=Math.max(0,Math.min(1,(p||0)/top));
+  if(f>0.002)el('path',{d:arc(0,f,r),fill:'none',stroke:'var(--s1)','stroke-width':w,'stroke-linecap':'round'},svg);
+  const lab=(f,txt,anchor)=>{const q=pt(f,r+w/2+9);const t=el('text',{x:q[0],y:q[1]+3,'text-anchor':anchor,'font-size':10,fill:'var(--muted)'},svg);t.textContent=txt};
+  const endl=(x,txt)=>{const t=el('text',{x,y:cy+16,'text-anchor':'middle','font-size':10,fill:'var(--muted)'},svg);t.textContent=txt};
+  endl(cx-r,'0');endl(cx+r,tk(top)+' W');lab(0.5,tk(top/2),'middle');
+  const mark=(v,color)=>{if(v==null||!(v>=0))return;const ff=Math.min(1,v/top),a=pt(ff,r-w/2-3),b=pt(ff,r+w/2+3);
+    el('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:color,'stroke-width':3,'stroke-linecap':'round'},svg)};
+  mark(g.base,'var(--muted)');mark(g.avg_today,'var(--text)');
+  $('gkey').innerHTML=(g.base!=null?`<span><i style="background:var(--muted)"></i>base load ${fmt(g.base,0)} W</span>`:'')+(g.avg_today!=null?`<span><i style="background:var(--text)"></i>today’s average ${fmt(g.avg_today,0)} W</span>`:'');
+  let lvl='';if(p!=null&&g.base!=null){lvl=p<=g.base*1.25+3?'Standby level':p>=(g.p99||Infinity)?'High load':'Active'}
+  $('plevel').textContent=p>top?'Above the '+tk(top)+' W scale':lvl+(lvl?' · ':'')+'scale 0–'+tk(top)+' W';
+}
+
+/* small horizontal meter: track, optional allowed band, fill or marker */
+function meter(id,v,min,max,o={}){
+  const e=$(id);if(!e)return;if(v==null||isNaN(v)){e.innerHTML='';return}
+  const pc=x=>Math.max(0,Math.min(100,(x-min)/(max-min)*100));
+  e.innerHTML=`<div class="mtrack">${o.band?`<div class="mband" style="left:${pc(o.band[0])}%;width:${pc(o.band[1])-pc(o.band[0])}%"></div>`:''}`+
+    `${o.fill?`<div class="mfill" style="width:${pc(v)}%"></div>`:''}${o.tick!=null?`<div class="mtick" style="left:${pc(o.tick)}%"></div>`:''}`+
+    `${o.fill?'':`<div class="mmark" style="left:${pc(v)}%"></div>`}</div>`+
+    `<div class="mscale"><span>${o.l||min}</span><span>${o.c||''}</span><span>${o.r||max}</span></div>`;
+}
+
+/* today vs usual: cumulative kWh over the day */
+function profileChart(box,P){
+  const series=[];const xy=(arr,last)=>{if(!arr)return null;const o=[{x:0,y:0}];arr.forEach((v,i)=>o.push({x:i===arr.length-1&&last!=null?last:i+1,y:v}));return o};
+  const today=xy(P.today,P.now_slot+P.now_frac),usual=xy(P.usual),yest=xy(P.yesterday);
+  const maxY=Math.max(0.01,...[today,usual,yest].filter(Boolean).flat().map(p=>p.y));
+  const{svg,W,H,m,ys}=frame(box,maxY*1.08,v=>fmt(v,v<1?2:1));const xs=x=>m.l+(W-m.l-m.r)*x/96;
+  [0,6,12,18,24].forEach((h,i)=>{const t=el('text',{x:xs(h*4),y:H-6,'text-anchor':i==0?'start':i==4?'end':'middle','font-size':11,fill:'var(--muted)'},svg);t.textContent=String(h).padStart(2,'0')+':00'});
+  const line=(s,c,w,dash)=>s&&el('path',{d:'M'+s.map(p=>xs(p.x)+','+ys(p.y)).join('L'),fill:'none',stroke:c,'stroke-width':w,'stroke-dasharray':dash||'','stroke-linejoin':'round'},svg);
+  line(yest,'var(--muted)',1.5,'4 4');line(usual,'var(--c2)',2);line(today,'var(--c1)',2.5);
+  if(today){const e=today[today.length-1];el('circle',{cx:xs(e.x),cy:ys(e.y),r:4.5,fill:'var(--c1)',stroke:'var(--surface)','stroke-width':2},svg);
+    const t=el('text',{x:xs(e.x)+(e.x>80?-8:8),y:ys(e.y)-8,'text-anchor':e.x>80?'end':'start','font-size':11,fill:'var(--text)','font-weight':600},svg);t.textContent=fmt(e.y,2)+' kWh'}
+  const at=(s,x)=>{if(!s)return null;for(let i=1;i<s.length;i++)if(s[i].x>=x){const a=s[i-1],b=s[i];return a.y+(b.y-a.y)*((x-a.x)/((b.x-a.x)||1))}return null};
+  const cross=el('line',{y1:m.t,y2:H-m.b,stroke:'var(--muted)','stroke-dasharray':'3 3',visibility:'hidden'},svg);
+  const hit=el('rect',{x:m.l,y:m.t,width:W-m.l-m.r,height:H-m.t-m.b,fill:'transparent'},svg);
+  hit.addEventListener('mousemove',e=>{const r=svg.getBoundingClientRect();const x=Math.max(0,Math.min(96,((e.clientX-r.left)*W/r.width-m.l)/(W-m.l-m.r)*96));
+    cross.setAttribute('x1',xs(x));cross.setAttribute('x2',xs(x));cross.setAttribute('visibility','visible');
+    const tv=today&&x<=today[today.length-1].x?at(today,x):null,uv=at(usual,x),yv=at(yest,x);
+    tip(box,`<b>by ${slotTime(x)}</b>`+(tv!=null?`<br><span class="sw" style="background:var(--c1)"></span>Today ${fmt(tv,3)} kWh`:'')+
+      (uv!=null?`<br><span class="sw" style="background:var(--c2)"></span>Usual ${fmt(uv,3)} kWh`:'')+(yv!=null?`<br><span class="sw" style="background:var(--muted)"></span>Yesterday ${fmt(yv,3)} kWh`:''),xs(x)*r.width/W,ys(Math.max(tv||0,uv||0,yv||0))*r.height/H)});
+  hit.addEventListener('mouseleave',()=>{cross.setAttribute('visibility','hidden');tip(box)});
+  const x=P.now_slot+P.now_frac,uv=at(usual,x),tv=today?today[today.length-1].y:null;
+  $('usualn').textContent=P.usual_days?`(average of ${P.usual_days} full day${P.usual_days>1?'s':''})`:'';
+  $('vsusual').textContent=uv>0.001&&tv!=null?`${tv>=uv?'+':'−'}${fmt(Math.abs(tv/uv-1)*100,0)} % vs. usual at ${slotTime(x)}`:'usual day: needs 1 full day of data';
+}
+
+/* standby vs active split + projections */
+function splitView(S,PJ){
+  const sb=S.standby_wh||0,ac=Math.max(0,S.active_wh||0),tot=sb+ac||1;
+  $('stack').innerHTML=`<div style="width:${100*sb/tot}%;background:var(--s1);opacity:.4" title="Standby"></div><div style="width:${100*ac/tot}%;background:var(--s1)" title="Active"></div>`;
+  $('skey').innerHTML=`<div><span class="sw" style="background:var(--s1);opacity:.4"></span>Standby (always on)<b>${fmt(sb,0)} Wh · ${fmt(100*sb/tot,0)} %</b></div>`+
+    `<div><span class="sw" style="background:var(--s1)"></span>Active use<b>${fmt(ac,0)} Wh · ${fmt(100*ac/tot,0)} %</b></div>`;
+  $('stacksub').textContent=S.base_w!=null?`Standby = the base load of about ${fmt(S.base_w,1)} W that runs all the time (${fmt(S.base_w*8.76,0)} kWh and ${fmt(S.base_w*8.76*CFG.price,0)} € per year).`:'';
+  const d=PJ.kwh_per_day;
+  $('projbasis').textContent=d==null?'':PJ.days_used?`(average of the last ${PJ.days_used} full day${PJ.days_used>1?'s':''})`:'(based on today so far)';
+  [['d',1],['m',30],['y',365]].forEach(([k,n])=>{const kwh=d==null?null:d*n;
+    $('pj'+k+'1').textContent=kwh==null?'–':fmt(kwh,kwh<10?2:0);$('pj'+k+'2').textContent=kwh==null?'–':fmt(kwh*CFG.price,2)+' €';
+    $('pj'+k+'3').textContent=kwh==null?'–':fmt(kwh*CFG.co2,kwh*CFG.co2<10?2:0)+' kg'});
+}
+
+/* heatmap: days x hours, one hue, darker = more energy */
+function heatmap(box,H){
+  const svg=box.querySelector('svg');svg.innerHTML='';const W=box.clientWidth,Ht=box.clientHeight;svg.setAttribute('viewBox',`0 0 ${W} ${Ht}`);
+  const m={l:78,r:6,t:18,b:4},rows=H.days.length,cw=(W-m.l-m.r)/24,ch=(Ht-m.t-m.b)/rows,g=2;
+  const all=H.values.flat().filter(v=>v!=null).sort((a,b)=>a-b);const hi=all.length?all[Math.floor(all.length*0.97)]||all[all.length-1]:1;
+  for(let h=0;h<24;h+=3){const t=el('text',{x:m.l+h*cw+cw/2,y:12,'text-anchor':'middle','font-size':10,fill:'var(--muted)'},svg);t.textContent=String(h).padStart(2,'0')}
+  const todayKey=ymd(new Date());
+  H.days.forEach((d,i)=>{const dt=new Date(d+'T12:00:00');
+    const t=el('text',{x:m.l-8,y:m.t+i*ch+ch/2+4,'text-anchor':'end','font-size':10.5,fill:d===todayKey?'var(--text)':'var(--muted)','font-weight':d===todayKey?600:400},svg);
+    t.textContent=d===todayKey?'Today':dt.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'numeric'});
+    H.values[i].forEach((v,h)=>{const x=m.l+h*cw+g/2,y=m.t+i*ch+g/2,w=cw-g,hh=ch-g;
+      const c=el('rect',{x,y,width:w,height:hh,rx:2,fill:v==null?'none':'var(--s1)','fill-opacity':v==null?0:0.07+0.93*Math.min(1,v/(hi||1)),stroke:v==null?'var(--line)':'none'},svg);
+      c.addEventListener('mousemove',()=>{const r=svg.getBoundingClientRect();
+        tip(box,`<b>${dt.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})}, ${String(h).padStart(2,'0')}:00–${String(h).padStart(2,'0')}:59</b><br>`+
+          (v==null?'no data':`${fmt(v,1)} Wh · average ${fmt(v,0)} W · ${fmt(v/1000*CFG.price*100,1)} ct`),(x+w)*r.width/W,y*r.height/Ht)});
+      c.addEventListener('mouseleave',()=>tip(box))})});
+}
+
+/* voltage: 5-minute average line, min/max band, allowed range shaded */
+function voltageChart(box,V){
+  const svg=box.querySelector('svg');svg.innerHTML='';const W=box.clientWidth,H=box.clientHeight,m={l:46,r:10,t:8,b:24};svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  if(!V.length){const t=el('text',{x:W/2,y:H/2,'text-anchor':'middle','font-size':12,fill:'var(--muted)'},svg);t.textContent='No data yet';return}
+  const lo=Math.floor(Math.min(225,...V.map(p=>p.min))-2),hi=Math.ceil(Math.max(235,...V.map(p=>p.max))+2);
+  const ys=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo)),now=Date.now()/1000,t0=now-86400,xs=t=>m.l+(W-m.l-m.r)*(t-t0)/(now-t0);
+  const bt=ys(Math.min(253,hi)),bb=ys(Math.max(207,lo));if(lo<207||hi>253)el('rect',{x:m.l,y:bt,width:W-m.l-m.r,height:Math.max(0,bb-bt),fill:'var(--grid)',opacity:.6},svg);
+  const step=(hi-lo)>24?10:5,ticks=[];for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step)ticks.push(v);
+  ticks.forEach(v=>{const t=el('text',{x:m.l-6,y:ys(v)+4,'text-anchor':'end','font-size':11,fill:'var(--muted)'},svg);t.textContent=v});
+  [207,230,253].filter(v=>v>=lo&&v<=hi).forEach(v=>{el('line',{x1:m.l,x2:W-m.r,y1:ys(v),y2:ys(v),stroke:'var(--line)','stroke-dasharray':v==230?'4 3':''},svg)});
+  const nl=W<560?2:4;for(let i=0;i<=nl;i++){const t=t0+86400*i/nl;const x=el('text',{x:xs(t),y:H-6,'text-anchor':i==0?'start':i==nl?'end':'middle','font-size':11,fill:'var(--muted)'},svg);x.textContent=hm(t)}
+  const pts=V.map(p=>({t:p.t+150,avg:p.avg,max:p.max,min:p.min}));
+  segments(pts).forEach(s=>{el('path',{d:'M'+s.map(p=>xs(p.t)+','+ys(p.max)).join('L')+'L'+s.slice().reverse().map(p=>xs(p.t)+','+ys(p.min)).join('L')+'Z',fill:'var(--s1soft)'},svg);
+    el('path',{d:'M'+s.map(p=>xs(p.t)+','+ys(p.avg)).join('L'),fill:'none',stroke:'var(--s1)','stroke-width':2,'stroke-linejoin':'round'},svg)});
+  const hit=el('rect',{x:m.l,y:m.t,width:W-m.l-m.r,height:H-m.t-m.b,fill:'transparent'},svg);
+  hit.addEventListener('mousemove',e=>{const r=svg.getBoundingClientRect();const t=t0+((e.clientX-r.left)*W/r.width-m.l)/(W-m.l-m.r)*86400;
+    let b=pts[0];for(const p of pts)if(Math.abs(p.t-t)<Math.abs(b.t-t))b=p;
+    tip(box,`<b>${fmt(b.avg,1)} V</b><br><span class="muted">min ${fmt(b.min,1)} · max ${fmt(b.max,1)} V<br>${hm(b.t-150)}–${hm(b.t+150)}</span>`,xs(b.t)*r.width/W,ys(b.avg)*r.height/H)});
+  hit.addEventListener('mouseleave',()=>tip(box));
+  const mn=Math.min(...V.map(p=>p.min)),mx=Math.max(...V.map(p=>p.max)),out=mn<207||mx>253;
+  $('vcsub').textContent=`Lowest ${fmt(mn,1)} V, highest ${fmt(mx,1)} V. `+(out?'Outside the allowed range of 207–253 V at times.':'Always within the allowed range of 207–253 V (230 V ±10 %).');
+}
+
+async function insights(){
+  INS=await j(sc('/api/insights'));
+  drawGauge(LASTP);profileChart($('cc'),INS.profile);splitView(INS.split,INS.projection);heatmap($('hm'),INS.heatmap);voltageChart($('vc'),INS.voltage);
+  const D=INS.distribution;
+  if(D){const n=D.bins.length,items=D.bins.map(b=>({lab:tk(b.from),v:b.hours,b}));
+    barChart($('dh'),items,v=>v===0?'0':fmt(v,v<1?1:0)+'h',it=>`<b>${tk(it.b.from)}–${tk(it.b.from+D.step)} W</b><br>${fmt(it.b.hours,1)} h · ${fmt(it.b.share*100,0)} % of the time`,Math.max(1,Math.ceil(n/(($('dh').clientWidth<500)?5:8))));
+    const top=D.bins.reduce((a,b)=>b.share>a.share?b:a);
+    $('dhsub').textContent=`Most of the time (${fmt(top.share*100,0)} %) the power is between ${tk(top.from)} and ${tk(top.from+D.step)} W.`}
+}
+
 async function j(u){const r=await fetch(u);if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
 
 async function setup(){
@@ -1129,13 +1389,14 @@ async function live(){
     if(!ALL&&d.device&&d.device.model){const me=d.plugs.find(p=>p.id===SCOPE)||{};
       $('dev').textContent=[d.device.model,'fw '+(d.device.ver||'?'),me.address].filter(Boolean).join(' · ')}
     const s=d.status;if(!s)return;
-    setVal('p',fmt(s.apower,1),'W');
+    LASTP=s.apower;setVal('p',fmt(s.apower,s.apower>=1000?0:1),'W');drawGauge(s.apower);
     $('psub').textContent=(s.aprtpower!=null?'Apparent '+fmt(s.aprtpower,0)+' VA · ':'')+'updated '+new Date(d.ts*1000).toLocaleTimeString();
     if(ALL)$('psplit').innerHTML=d.plugs.map(p=>`<div>${sw(p.id)}${esc(p.name)}<b>${p.online&&p.status?fmt(p.status.apower,1)+' W':'offline'}</b></div>`).join('');
     if(s.aenergy&&s.aenergy.total!=null)$('lplug').textContent=fmt(s.aenergy.total/1000,s.aenergy.total<10000?3:1)+' kWh';
     $('lplug').title='Lifetime counter stored in the plug itself, including use before this logger started';
     setVal('vv',fmt(s.voltage,1),'V');setVal('ii',fmt(s.current,3),'A');
-    setVal('pf',s.pf!=null?fmt(s.pf,2):'–');$('freq').textContent=s.freq!=null?fmt(s.freq,1)+' Hz':'';
+    meter('vmeter',s.voltage,200,260,{band:[207,253],tick:230,l:'200',c:'230',r:'260 V'});
+    setVal('pf',s.pf!=null?fmt(s.pf,2):'–');meter('pfmeter',s.pf,0,1,{fill:true,l:'0',r:'1'});$('freq').textContent=s.freq!=null?fmt(s.freq,1)+' Hz':'';
     if(s.errors&&s.errors.length)$('err').textContent='Plug reports: '+s.errors.join(', ');
   }catch(e){$('dot').style.background='var(--bad)';$('state').textContent='logger not reachable'}
 }
@@ -1210,11 +1471,12 @@ $('range').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
   range=+b.dataset.m;[...$('range').children].forEach(x=>x.classList.toggle('on',x===b));power()});
 $('tt').addEventListener('click',e=>{e.preventDefault();const t=$('dt').style.display=='none';
   $('dt').style.display=t?'block':'none';$('dc').style.display=t?'none':'block';$('tt').textContent=t?'Chart':'Table'});
-addEventListener('resize',()=>{power();energy()});
+addEventListener('resize',()=>{power();energy();if(INS){drawGauge(LASTP);profileChart($('cc'),INS.profile);heatmap($('hm'),INS.heatmap);voltageChart($('vc'),INS.voltage);insights().catch(()=>{})}});
 
 (async function loop(){
   try{await setup()}catch(e){$('state').textContent='logger not reachable';return}
-  initExport();await live();try{await summary();await power();await energy()}catch(e){console.error(e)}
+  initExport();await live();try{await summary();await power();await energy();await insights()}catch(e){console.error(e)}
+  setInterval(()=>insights().catch(()=>{}),60000);
   let n=0;setInterval(live,2000);setInterval(()=>{power().catch(()=>{});if(++n%3==0){summary().catch(()=>{});energy().catch(()=>{})}},5000)})();
 </script></body></html>
 """
@@ -1290,6 +1552,8 @@ def main():
                     help="SQLite file, default data/shelly_energy.db next to the script [SHELLY_DB]")
     ap.add_argument("--price", type=float, default=env("SHELLY_PRICE", 0.30, float), help="electricity price in €/kWh [SHELLY_PRICE]")
     ap.add_argument("--co2", type=float, default=env("SHELLY_CO2", 0.38, float), help="kg CO2 per kWh [SHELLY_CO2]")
+    ap.add_argument("--gauge-max", dest="gauge_max", type=float, default=env("SHELLY_GAUGE_MAX", 300.0, float),
+                    help="top of the Power now meter in W, 0 = automatic [SHELLY_GAUGE_MAX]")
     ap.add_argument("--demo", action="store_true", default=env("SHELLY_DEMO", False, bool),
                     help="simulate the configured plugs (two if none are set) [SHELLY_DEMO]")
     ap.add_argument("--export", metavar="FILE.xlsx",
