@@ -1,0 +1,366 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.11">
+  <model name="mycobot_280_jn">
+    <joint name="world_to_base" type="fixed">
+      <pose relative_to="__model__">0 0 0 0 0 0</pose>
+      <parent>world</parent>
+      <child>mycobot_base_link</child>
+    </joint>
+    <link name="mycobot_base_link">
+      <pose relative_to="world_to_base">0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.29999999999999999</mass>
+        <inertia>
+          <ixx>0.00040000000000000002</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00040000000000000002</iyy>
+          <iyz>0</iyz>
+          <izz>0.00040000000000000002</izz>
+        </inertia>
+      </inertial>
+      <collision name="mycobot_base_link_collision">
+        <pose>-0.0068999999999999999 -0.0109 0.027400000000000001 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.16400000000000001 0.13100000000000001 0.16500000000000001</size>
+          </box>
+        </geometry>
+      </collision>
+      <collision name="mycobot_base_link_fixed_joint_lump__pump_box_collision_1">
+        <pose>0 -0.14999999999999999 -0.0135 -1.5707926535897929 2.6535897933558441e-06 3.1415926535897931</pose>
+        <geometry>
+          <box>
+            <size>0.071999999999999995 0.042999999999999997 0.051999999999999998</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="mycobot_base_link_visual">
+        <pose>0 0 0 0 0 3.1415899999999999</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/joint1_jet.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="mycobot_base_link_fixed_joint_lump__pump_box_visual_1">
+        <pose>0 -0.14999999999999999 0 -1.5707926535897929 2.6535897933558441e-06 3.1415926535897931</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/pump_box.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+    <gravity>0</gravity></link>
+    <joint name="joint2_to_joint1" type="revolute">
+      <pose relative_to="mycobot_base_link">0 0 0.15756000000000001 0 0 0</pose>
+      <parent>mycobot_base_link</parent>
+      <child>link1</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-2.9321000000000002</lower>
+          <upper>2.9321000000000002</upper>
+          <effort>1000</effort>
+          <velocity>3.1400000000000001</velocity>
+        </limit>
+        <dynamics>
+          <damping>0.8</damping>
+          <friction>0.0</friction>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name="link1">
+      <pose relative_to="joint2_to_joint1">0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.14999999999999999</mass>
+        <inertia>
+          <ixx>0.00020000000000000001</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00020000000000000001</iyy>
+          <iyz>0</iyz>
+          <izz>0.00020000000000000001</izz>
+        </inertia>
+      </inertial>
+      <visual name="link1_visual">
+        <pose>0 0 -0.06096 0 0 -1.5708</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/joint2.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+    <gravity>0</gravity></link>
+    <joint name="joint3_to_joint2" type="revolute">
+      <pose relative_to="link1">0 0 -0.001 -3.1415926535746808 1.5707926536662187 1.5707926536359933</pose>
+      <parent>link1</parent>
+      <child>link2</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-2.4434</lower>
+          <upper>2.4434</upper>
+          <effort>1000</effort>
+          <velocity>3.1400000000000001</velocity>
+        </limit>
+        <dynamics>
+          <damping>0.8</damping>
+          <friction>0.0</friction>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name="link2">
+      <pose relative_to="joint3_to_joint2">0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.14999999999999999</mass>
+        <inertia>
+          <ixx>0.00020000000000000001</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00020000000000000001</iyy>
+          <iyz>0</iyz>
+          <izz>0.00020000000000000001</izz>
+        </inertia>
+      </inertial>
+      <visual name="link2_visual">
+        <pose>0 0 0.032559999999999999 0 -1.5707963267948966 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/joint3.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+    <gravity>0</gravity></link>
+    <joint name="joint4_to_joint3" type="revolute">
+      <pose relative_to="link2">-0.1104 0 0 0 0 0</pose>
+      <parent>link2</parent>
+      <child>link3</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-2.6179000000000001</lower>
+          <upper>2.6179000000000001</upper>
+          <effort>1000</effort>
+          <velocity>3.1400000000000001</velocity>
+        </limit>
+        <dynamics>
+          <damping>0.8</damping>
+          <friction>0.0</friction>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name="link3">
+      <pose relative_to="joint4_to_joint3">0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.14999999999999999</mass>
+        <inertia>
+          <ixx>0.00020000000000000001</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00020000000000000001</iyy>
+          <iyz>0</iyz>
+          <izz>0.00020000000000000001</izz>
+        </inertia>
+      </inertial>
+      <visual name="link3_visual">
+        <pose>0 0 0.03056 0 -1.5707963267948966 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/joint4.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+    <gravity>0</gravity></link>
+    <joint name="joint5_to_joint4" type="revolute">
+      <pose relative_to="link3">-0.096000000000000002 0 0.064619999999999997 0 0 -1.5708</pose>
+      <parent>link3</parent>
+      <child>link4</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-2.6179000000000001</lower>
+          <upper>2.6179000000000001</upper>
+          <effort>1000</effort>
+          <velocity>3.1400000000000001</velocity>
+        </limit>
+        <dynamics>
+          <damping>0.8</damping>
+          <friction>0.0</friction>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name="link4">
+      <pose relative_to="joint5_to_joint4">0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.14999999999999999</mass>
+        <inertia>
+          <ixx>0.00020000000000000001</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00020000000000000001</iyy>
+          <iyz>0</iyz>
+          <izz>0.00020000000000000001</izz>
+        </inertia>
+      </inertial>
+      <gravity>0</gravity><visual name="link4_visual"><pose>0 0 -0.03356 0 -1.5708 1.5708</pose><geometry><mesh><uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/autonomous_mint_pick_place/models/mycobot_280_gz/joint5_fixed.stl</uri></mesh></geometry><material><ambient>1.0 1.0 1.0 1</ambient><diffuse>1.0 1.0 1.0 1</diffuse><specular>0.5 0.5 0.5 1</specular><emissive>0.2 0.2 0.2 1</emissive></material></visual></link>
+    <joint name="joint6_to_joint5" type="revolute">
+      <pose relative_to="link4">0 -0.073179999999999995 0 -1.5707926536057684 -1.5707926536057681 -3.1415926535746808</pose>
+      <parent>link4</parent>
+      <child>link5</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-2.7052</lower>
+          <upper>2.7925</upper>
+          <effort>1000</effort>
+          <velocity>3.1400000000000001</velocity>
+        </limit>
+        <dynamics>
+          <damping>0.8</damping>
+          <friction>0.0</friction>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name="link5">
+      <pose relative_to="joint6_to_joint5">0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.14999999999999999</mass>
+        <inertia>
+          <ixx>0.00020000000000000001</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00020000000000000001</iyy>
+          <iyz>0</iyz>
+          <izz>0.00020000000000000001</izz>
+        </inertia>
+      </inertial>
+      <visual name="link5_visual">
+        <pose>0 0 -0.037999999999999999 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/joint6.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+    <gravity>0</gravity></link>
+    <joint name="joint6output_to_joint6" type="revolute">
+      <pose relative_to="link5">0 0.045600000000000002 0 -1.5708 0 0</pose>
+      <parent>link5</parent>
+      <child>link6</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>1000</effort>
+          <velocity>3.1400000000000001</velocity>
+        </limit>
+        <dynamics>
+          <damping>0.8</damping>
+          <friction>0.0</friction>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name="link6">
+      <pose relative_to="joint6output_to_joint6">0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.0047999999999999996 0.0038974034130314621 0.011227108136232161 0 0 0</pose>
+        <mass>0.75</mass>
+        <inertia>
+          <ixx>0.001150635362554925</ixx>
+          <ixy>-4.7300186352094967e-05</ixy>
+          <ixz>2.011498499277868e-05</ixz>
+          <iyy>0.001149361502344572</iyy>
+          <iyz>-2.3823775035017561e-05</iyz>
+          <izz>0.001139513860210353</izz>
+        </inertia>
+      </inertial>
+      <visual name="link6_visual">
+        <pose>0 0 -0.012 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/joint7.dae</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.625 0.625 0.625 1</diffuse>
+          <ambient>0.625 0.625 0.625 1</ambient>
+        </material>
+      </visual>
+      <visual name="link6_fixed_joint_lump__camera_flange_visual_1">
+        <pose>0.024 6.5628649497584055e-05 0.0020002691995064542 1.562592653589822 -2.1768939307288765e-08 3.1415900000892929</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/camera_flange.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="link6_fixed_joint_lump__pump_head_visual_2">
+        <pose>0 -0.0019996635006169338 0.018917964188128019 1.5708 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description/urdf/mycobot_280_jn/pump_head.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+    <sensor name="flange_camera" type="camera"><pose>0.024 0.0 0.020 0 -1.5708 0</pose><always_on>1</always_on><update_rate>15</update_rate><visualize>true</visualize><topic>/sim/camera/image_raw</topic><camera><horizontal_fov>1.05</horizontal_fov><image><width>640</width><height>480</height><format>R8G8B8</format></image><clip><near>0.02</near><far>5.0</far></clip></camera></sensor><gravity>0</gravity></link>
+    <frame name="base_to_pump_box" attached_to="mycobot_base_link">
+      <pose>0 0 0 0 0 0</pose>
+    </frame>
+    <frame name="pump_box" attached_to="base_to_pump_box">
+      <pose>0 0 0 0 0 0</pose>
+    </frame>
+    <frame name="camera_flange_to_optical" attached_to="camera_flange">
+      <pose>0.024 -0.0044999999999999997 -0.017000000000000001 3.1415899999999999 0 0</pose>
+    </frame>
+    <frame name="camera_optical" attached_to="camera_flange_to_optical">
+      <pose>0 0 0 0 0 0</pose>
+    </frame>
+    <frame name="pump_head_to_tcp" attached_to="pump_head">
+      <pose>0 0.022450000000000001 0.020660000000000001 -1.5708 0 0</pose>
+    </frame>
+    <frame name="pump_tcp" attached_to="pump_head_to_tcp">
+      <pose>0 0 0 0 0 0</pose>
+    </frame>
+    <frame name="camera_flange_to_pump_head" attached_to="camera_flange">
+      <pose>0 0 0.01 -1.579 0 0</pose>
+    </frame>
+    <frame name="pump_head" attached_to="camera_flange_to_pump_head">
+      <pose>0 0 0 0 0 0</pose>
+    </frame>
+    <frame name="link6_to_camera_flange" attached_to="link6">
+      <pose>0 0 0.01 1.579 0 0</pose>
+    </frame>
+    <frame name="camera_flange" attached_to="link6_to_camera_flange">
+      <pose>0 0 0 0 0 0</pose>
+    </frame>
+  <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher"><joint_name>joint2_to_joint1</joint_name><joint_name>joint3_to_joint2</joint_name><joint_name>joint4_to_joint3</joint_name><joint_name>joint5_to_joint4</joint_name><joint_name>joint6_to_joint5</joint_name><joint_name>joint6output_to_joint6</joint_name></plugin><plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>joint2_to_joint1</joint_name><p_gain>16.0</p_gain><i_gain>0.0</i_gain><d_gain>0.0</d_gain><i_max>0.0</i_max><i_min>0.0</i_min><cmd_max>50.0</cmd_max><cmd_min>-50.0</cmd_min></plugin><plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>joint3_to_joint2</joint_name><p_gain>16.0</p_gain><i_gain>0.0</i_gain><d_gain>0.0</d_gain><i_max>0.0</i_max><i_min>0.0</i_min><cmd_max>50.0</cmd_max><cmd_min>-50.0</cmd_min></plugin><plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>joint4_to_joint3</joint_name><p_gain>16.0</p_gain><i_gain>0.0</i_gain><d_gain>0.0</d_gain><i_max>0.0</i_max><i_min>0.0</i_min><cmd_max>50.0</cmd_max><cmd_min>-50.0</cmd_min></plugin><plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>joint5_to_joint4</joint_name><p_gain>16.0</p_gain><i_gain>0.0</i_gain><d_gain>0.0</d_gain><i_max>0.0</i_max><i_min>0.0</i_min><cmd_max>50.0</cmd_max><cmd_min>-50.0</cmd_min></plugin><plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>joint6_to_joint5</joint_name><p_gain>16.0</p_gain><i_gain>0.0</i_gain><d_gain>0.0</d_gain><i_max>0.0</i_max><i_min>0.0</i_min><cmd_max>50.0</cmd_max><cmd_min>-50.0</cmd_min></plugin><plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>joint6output_to_joint6</joint_name><p_gain>16.0</p_gain><i_gain>0.0</i_gain><d_gain>0.0</d_gain><i_max>0.0</i_max><i_min>0.0</i_min><cmd_max>50.0</cmd_max><cmd_min>-50.0</cmd_min></plugin></model>
+</sdf>

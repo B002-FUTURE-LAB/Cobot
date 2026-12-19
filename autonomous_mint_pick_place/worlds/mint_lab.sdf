@@ -1,0 +1,198 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.8">
+  <world name="mint_lab">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.002</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics" />
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands" />
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster" />
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <scene>
+      <ambient>0.70 0.70 0.70 1</ambient>
+      <background>0.85 0.88 0.92 1</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0.3 0.2 1.5 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.10 0.10 0.10 1</specular>
+      <direction>-0.3 -0.2 -0.9</direction>
+    </light>
+
+    
+    <model name="work_table">
+      <static>true</static>
+      <pose>0.05 0 -0.025 0 0 0</pose>
+      <link name="table_link">
+        <collision name="col">
+          <geometry><box><size>0.90 0.90 0.05</size></box></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><box><size>0.90 0.90 0.05</size></box></geometry>
+          <material>
+            <ambient>0.78 0.78 0.76 1</ambient>
+            <diffuse>0.82 0.82 0.80 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    
+    <model name="drop_zone_blue">
+      <static>true</static>
+      <pose>0.10 -0.18 0.001 0 0 0</pose>
+      <link name="link">
+        <visual name="vis">
+          <geometry><box><size>0.11 0.11 0.002</size></box></geometry>
+          <material>
+            <ambient>0.10 0.35 0.90 1</ambient>
+            <diffuse>0.15 0.45 0.95 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    
+    <model name="drop_zone_red">
+      <static>true</static>
+      <pose>0.10 0.18 0.001 0 0 0</pose>
+      <link name="link">
+        <visual name="vis">
+          <geometry><box><size>0.11 0.11 0.002</size></box></geometry>
+          <material>
+            <ambient>0.85 0.12 0.12 1</ambient>
+            <diffuse>0.92 0.18 0.18 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    
+    <model name="mint_can_blue">
+      <pose>0.18 -0.065 0.001 0 0 0</pose>
+      <link name="body">
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.00002</ixx><iyy>0.00002</iyy><izz>0.00003</izz></inertia>
+        </inertial>
+        <visual name="vis">
+          <geometry>
+            <mesh>
+              <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/autonomous_mint_pick_place/models/mint_can/meshes/mint_can.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.93 0.93 0.93 1</ambient>
+            <diffuse>0.97 0.97 0.97 1</diffuse>
+            <specular>0.15 0.15 0.15 1</specular>
+          </material>
+        </visual>
+        <visual name="marker_blue_square">
+          <pose>0 0.003 0.0241 0 0 0</pose>
+          <geometry><box><size>0.020 0.020 0.0005</size></box></geometry>
+          <material>
+            <ambient>0.05 0.38 0.78 1</ambient>
+            <diffuse>0.08 0.45 0.88 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+        <visual name="ets_logo">
+          <pose>0 0 0.0241 0 0 0</pose>
+          <geometry>
+            <mesh>
+              <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/autonomous_mint_pick_place/models/mint_can/meshes/ets_logo.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.10 0.65 0.58 1</ambient>
+            <diffuse>0.15 0.72 0.65 1</diffuse>
+          </material>
+        </visual>
+      <gravity>0</gravity><velocity_decay><linear>1.0</linear><angular>1.0</angular></velocity_decay></link>
+    </model>
+
+    
+    <model name="mint_can_red">
+      <pose>0.18 0.065 0.001 0 0 0</pose>
+      <link name="body">
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.00002</ixx><iyy>0.00002</iyy><izz>0.00003</izz></inertia>
+        </inertial>
+        <visual name="vis">
+          <geometry>
+            <mesh>
+              <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/autonomous_mint_pick_place/models/mint_can/meshes/mint_can.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.93 0.93 0.93 1</ambient>
+            <diffuse>0.97 0.97 0.97 1</diffuse>
+            <specular>0.15 0.15 0.15 1</specular>
+          </material>
+        </visual>
+        <visual name="marker_red_triangle">
+          <pose>0 0.003 0.0241 0 0 -1.5708</pose>
+          <geometry>
+            <mesh>
+              <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/autonomous_mint_pick_place/models/mint_can/meshes/triangle_marker.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.85 0.15 0.12 1</ambient>
+            <diffuse>0.92 0.20 0.16 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+        <visual name="ets_logo">
+          <pose>0 0 0.0241 0 0 0</pose>
+          <geometry>
+            <mesh>
+              <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/autonomous_mint_pick_place/models/mint_can/meshes/ets_logo.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.10 0.65 0.58 1</ambient>
+            <diffuse>0.15 0.72 0.65 1</diffuse>
+          </material>
+        </visual>
+      <gravity>0</gravity><velocity_decay><linear>1.0</linear><angular>1.0</angular></velocity_decay></link>
+    </model>
+
+    
+    <model name="mint_can_invalid">
+      <pose>0.225 0.00 0.001 0 0 0</pose>
+      <link name="body">
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.00002</ixx><iyy>0.00002</iyy><izz>0.00003</izz></inertia>
+        </inertial>
+        <visual name="vis">
+          <geometry>
+            <mesh>
+              <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/autonomous_mint_pick_place/models/mint_can/meshes/mint_can.stl</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.90 0.90 0.90 1</ambient>
+            <diffuse>0.94 0.94 0.94 1</diffuse>
+          </material>
+        </visual>
+      <gravity>0</gravity><velocity_decay><linear>1.0</linear><angular>1.0</angular></velocity_decay></link>
+    </model>
+
+    
+    <include>
+      <uri>file:///home/future-lab/B002_Future_Lab_Bots/cobot/autonomous_mint_pick_place/models/mycobot_280_gz/model.sdf</uri>
+      <pose>0 0 0 0 0 0</pose>
+    </include>
+  </world>
+</sdf>
