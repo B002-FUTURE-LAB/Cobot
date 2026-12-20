@@ -199,6 +199,8 @@ def main():
                     help="URL de stream MJPEG (ex.: câmera no Nano via RUN_NANO_CAMERA.sh)")
     ap.add_argument("--model", default=DEFAULT_MODEL, help="caminho do .pt")
     ap.add_argument("--conf", type=float, default=0.5, help="confiança mínima")
+    ap.add_argument("--conf-file", default=None,
+                    help="arquivo com a confiança mínima, relido durante a execução")
     ap.add_argument("--headless", action="store_true", help="Desativa a exibição da janela do OpenCV (modo headless)")
     args = ap.parse_args()
 
@@ -235,6 +237,7 @@ def main():
 
     print("Câmera aberta. q = sair | s = salvar frame")
     last_print = 0.0
+    last_conf_check = 0.0
     
     # Loop de Exibição / Rendering a ~30 FPS
     while True:
@@ -243,6 +246,15 @@ def main():
         if not ok or frame is None:
             time.sleep(0.02)
             continue
+
+        # Confiança mínima ajustável pelo painel com o processo rodando
+        if args.conf_file and t0 - last_conf_check > 0.2:
+            last_conf_check = t0
+            try:
+                with open(args.conf_file) as f_conf:
+                    yolo_async.conf = max(0.10, min(0.99, float(f_conf.read())))
+            except (OSError, ValueError):
+                pass
 
         # Atualiza o frame da thread de inferência
         yolo_async.update_frame(frame)
@@ -261,6 +273,8 @@ def main():
                 x1, y1, x2, y2 = (float(v) for v in b.xyxy[0])
                 cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
                 conf = float(b.conf[0])
+                if conf < yolo_async.conf:  # resultado anterior à mudança de confiança
+                    continue
                 # Filtra ruídos de borda extrema (fora da mesa do robô x < 70 ou x > 570) quando a confiança é baixa
                 if conf < 0.50 and (cx < 70 or cx > 570 or cy < 40 or cy > 440):
                     continue
@@ -294,7 +308,11 @@ def main():
                 import json
                 tmp_json_path = "/tmp/last_yolo_detection.json.tmp"
                 with open(tmp_json_path, "w") as f_json:
-                    json.dump({"class": cls, "confidence": float(best_conf), "timestamp": now}, f_json)
+                    json.dump({
+                        "class": cls, "confidence": float(best_conf), "timestamp": now,
+                        "box": [round(float(v), 1) for v in best_box.xyxy[0]],
+                        "frame": [int(frame.shape[1]), int(frame.shape[0])],
+                    }, f_json)
                 os.replace(tmp_json_path, "/tmp/last_yolo_detection.json")
             except Exception:
                 pass
